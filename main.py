@@ -32,58 +32,49 @@ def validar_asiento(sala, fila, asiento):
         return 0, f"Asiento inválido. Debe estar entre 1 y 10 (ingresado: {asiento})"
     return 1, ""
 
-def validar_estado_asiento(estado_actual, operacion, estado_siguiente=None):
+def validar_estado_asiento(estado_actual, operacion):
     if operacion == "vender":
         if estado_actual == 0:
             return (True, "")
         elif estado_actual == 1:
             return (False, "Asiento ya vendido")
-        elif estado_actual == 2:
-            return (False, "Asiento está en proceso de devolución")
         return (False, "Estado inválido")
     elif operacion == "devolver":
-        if estado_actual == 0:
-            return (False, "Asiento no está vendido")
-        elif estado_actual == 1:
+        if estado_actual == 1:
             return (True, "")
-        elif estado_actual == 2:
-            if estado_siguiente == 0:
-                return (True, "")
-            return (False, "Devolución ya solicitada")
+        elif estado_actual == 0:
+            return (False, "Asiento no está vendido")
         return (False, "Estado inválido")
     return (False, "Operación inválida")
 
 def obtener_estado_sala(sala):
     disponibles = 0
     vendidos = 0
-    reservados = 0
     for fila in sala:
         for estado in fila:
             if estado == 0:
                 disponibles += 1
             elif estado == 1:
                 vendidos += 1
-            elif estado == 2:
-                reservados += 1
-    return disponibles, vendidos, reservados
+    return disponibles, vendidos
 
 def sala_esta_llena(sala):
-    disponibles, _, _ = obtener_estado_sala(sala)
+    disponibles, _ = obtener_estado_sala(sala)
     return disponibles == 0
 
 def sala_sin_vendidos(sala):
-    _, vendidos, _ = obtener_estado_sala(sala)
+    _, vendidos = obtener_estado_sala(sala)
     return vendidos == 0
 
 def validar_integridad_sala(sala):
     for f in range(FILAS):
         for a in range(ASIENTOS_POR_FILA):
-            if sala[f][a] not in (0, 1, 2):
+            if sala[f][a] not in (0, 1):
                 return False, f"Estado inválido en F{f+1}-A{a+1}: {sala[f][a]}"
     return True, ""
 
 def mostrar_sala(sala):
-    disponibles, vendidos, reservados = obtener_estado_sala(sala)
+    disponibles, vendidos = obtener_estado_sala(sala)
     print("\n--- Estado de la Sala ---")
     print("     1  2  3  4  5  6  7  8  9  10")
     print("   +" + "-" * 32 + "+")
@@ -94,13 +85,11 @@ def mostrar_sala(sala):
                 print(" D", end="")
             elif estado == 1:
                 print(" V", end="")
-            elif estado == 2:
-                print(" R", end="")
             else:
                 print(" ?", end="")
         print(" |")
     print("   +" + "-" * 32 + "+")
-    print(f"\n   Disponibles: {disponibles} | Vendidos: {vendidos} | Reservados: {reservados}")
+    print(f"\n   Disponibles: {disponibles} | Vendidos: {vendidos}")
     print(f"   Capacidad total: {TOTAL_ASIENTOS} asientos")
 
 def vender_asiento(sala, fila, asiento):
@@ -133,18 +122,15 @@ def devolver_asiento(sala, fila, asiento):
     indice_asiento = asiento - 1
     estado_actual = sala[indice_fila][indice_asiento]
 
-    if estado_actual == 1:
-        precio_base = obtener_precio(fila)
-        sala[indice_fila][indice_asiento] = 2
-        penalidad = calcular_penalidad(precio_base)
-        return penalidad, ""
+    es_valido_estado, msg_error_estado = validar_estado_asiento(estado_actual, "devolver")
+    if not es_valido_estado:
+        return 0, f"No se puede procesar. {msg_error_estado}"
 
-    elif estado_actual == 2:
-        sala[indice_fila][indice_asiento] = 0
-        return -1, ""
+    precio_base = obtener_precio(fila)
+    sala[indice_fila][indice_asiento] = 0
+    penalidad = calcular_penalidad(precio_base)
 
-    else:
-        return 0, "Asiento no está vendido"
+    return penalidad, ""
 
 def menu_principal():
     sala_cine = inicializar_sala()
@@ -178,13 +164,29 @@ def menu_principal():
                 mostrar_sala(sala_cine)
                 continue
 
-            try:
-                f = int(input("Ingrese el número de Fila (1-5): "))
-                a = int(input("Ingrese el número de Asiento (1-10): "))
-            except ValueError:
-                print("Error: Fila y Asiento deben ser números enteros.")
-                contador_intentos_fallidos["venta"] += 1
-                continue
+            f = 0
+            a = 0
+            while True:
+                try:
+                    f = int(input("Ingrese el número de Fila (1-5): "))
+                    es_valido_f, msg_f = validar_asiento(sala_cine, f, 1)
+                    if not es_valido_f:
+                        print(f"Fila inválida. {msg_f} Intente de nuevo.")
+                        continue
+                    break
+                except ValueError:
+                    print("Error: Fila debe ser número entero. Intente de nuevo.")
+
+            while True:
+                try:
+                    a = int(input("Ingrese el número de Asiento (1-10): "))
+                    es_valido_a, msg_a = validar_asiento(sala_cine, 1, a)
+                    if not es_valido_a:
+                        print(f"Asiento inválido. {msg_a} Intente de nuevo.")
+                        continue
+                    break
+                except ValueError:
+                    print("Error: Asiento debe ser número entero. Intente de nuevo.")
 
             precio_venta, msg = vender_asiento(sala_cine, f, a)
 
@@ -196,7 +198,6 @@ def menu_principal():
                 print(f"  Precio base: ${precio_venta:,.0f} | Total (con IVA): ${precio_con_iva:,.0f}")
             else:
                 print(f"Error en la venta. {msg}")
-                contador_intentos_fallidos["venta"] += 1
 
         elif opcion == 2:
             print("\n--- RECOLECCIÓN/DEVOLUCIÓN ---")
@@ -205,29 +206,39 @@ def menu_principal():
                 print("No hay ventas realizadas para devolver.")
                 continue
 
-            try:
-                f = int(input("Ingrese el número de Fila (1-5): "))
-                a = int(input("Ingrese el número de Asiento (1-10): "))
-            except ValueError:
-                print("Error: Fila y Asiento deben ser números enteros.")
-                contador_intentos_fallidos["devolucion"] += 1
-                continue
+            f = 0
+            a = 0
+            while True:
+                try:
+                    f = int(input("Ingrese el número de Fila (1-5): "))
+                    es_valido_f, msg_f = validar_asiento(sala_cine, f, 1)
+                    if not es_valido_f:
+                        print(f"Fila inválida. {msg_f} Intente de nuevo.")
+                        continue
+                    break
+                except ValueError:
+                    print("Error: Fila debe ser número entero. Intente de nuevo.")
+
+            while True:
+                try:
+                    a = int(input("Ingrese el número de Asiento (1-10): "))
+                    es_valido_a, msg_a = validar_asiento(sala_cine, 1, a)
+                    if not es_valido_a:
+                        print(f"Asiento inválido. {msg_a} Intente de nuevo.")
+                        continue
+                    break
+                except ValueError:
+                    print("Error: Asiento debe ser número entero. Intente de nuevo.")
 
             resultado, msg = devolver_asiento(sala_cine, f, a)
 
             if resultado > 0:
                 total_penalidades += resultado
-                print(f"Devolución solicitada para F{f}-A{a}.")
-                print(f"  Penalidad aplicada (20%): ${resultado:,.1f}")
-            elif resultado == -1:
-                precio_base = obtener_precio(f)
-                ingreso_neto -= precio_base
-                total_devoluciones += precio_base
-                print(f"Devolución completada para F{f}-A{a}.")
-                print(f"  Monto devuelto: ${precio_base:,.0f}")
+                ingreso_neto -= resultado
+                print(f"Devolución procesada para F{f}-A{a}.")
+                print(f"  Penalidad (20%): ${resultado:,.1f}")
             else:
                 print(f"Error. {msg}")
-                contador_intentos_fallidos["devolucion"] += 1
 
         elif opcion == 3:
             es_valido, msg = validar_integridad_sala(sala_cine)
